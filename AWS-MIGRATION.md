@@ -1,6 +1,7 @@
 # Moving LipidLog and Grip Strength from Vercel to AWS
 
-Status: plan agreed, nothing changed yet. Updated 2026-12-19.
+Status: repo changes done (an `amplify.yml` in each repo, and updated setup docs). Next: run
+`scripts/amplify-setup.sh` on your own computer (Phases 1 and 3). Updated 2026-12-19.
 
 ## Decisions
 
@@ -85,6 +86,19 @@ These don't affect Vercel, so they can merge while it is still serving.
    throughout.
 
 ## Phase 3: Create the Amplify app (grip first)
+
+**Shortcut:** after each repo's Amplify PR is merged, run this on your own
+computer, signed in to `aws` and `gh`:
+
+```bash
+scripts/amplify-setup.sh grip     <domain>   # then, once grip passes Phase 4:
+scripts/amplify-setup.sh lipidlog <domain>
+```
+
+The script does all of Phase 3 below plus the Phase 1 budget alarm. It prints
+the `amplifyapp.com` URL to test, and for grip the new `GRIP_MCP_TOKEN`. The
+manual steps below are what it does, for doing it in the console instead.
+
 
 1. **Amplify → Create new app → GitHub → `grip-strength`, branch `main`.**
    - Amplify should detect Next.js SSR (platform "Web Compute").

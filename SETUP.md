@@ -1,12 +1,13 @@
 # Deploying LipidLog
 
-> **Status: deployed.** The Supabase project, the schema and the Vercel project
-> all exist. Three manual steps remain — see *What is left* below. Parts 1-3
-> further down describe the full path for reference or for a rebuild.
+> **Status: moving from Vercel to AWS Amplify.** The Supabase project and
+> schema are done and do not change. Hosting is moving to Amplify at
+> `https://lipidlog.<domain>`, on the personal site's domain; the step-by-step
+> plan, checks and rollback are in [`AWS-MIGRATION.md`](AWS-MIGRATION.md).
+> Until the cutover there, <https://lipidlog.vercel.app> keeps serving.
 
-Two services: **Supabase** holds the data and the account, **Vercel** serves the
-app. A third, **Resend**, is optional — see *Email* below. Roughly 30 minutes end
-to end, most of it waiting for a project to provision.
+Two services: **Supabase** holds the data and the account, **AWS Amplify**
+serves the app. A third, **Resend**, is optional — see *Email* below.
 
 Sign-in is **email + password**. There is no sign-up screen and no
 forgot-password link: this is a single-user tracker, so the account is created
@@ -14,8 +15,8 @@ once in the Supabase dashboard and the password is changed from **Settings →
 Change password** while signed in. The upshot is that the app sends **no email at
 all** in normal use.
 
-Do it in this order. Supabase first, because Vercel needs its keys, and then one
-step back in Supabase at the end because it needs the Vercel URL.
+Do it in this order. Supabase first, because Amplify needs its keys, and then
+one step back in Supabase at the end because it needs the live URL.
 
 ---
 
@@ -26,87 +27,24 @@ not in an account. They are **not** migrated when you connect Supabase — the a
 switches stores and the local ones stay behind.
 
 So either connect Supabase before entering anything real, or export first:
-**Settings → Export CSV**. There is no import flow yet (see the end of this doc).
+**Settings → Export CSV**, then **Import** once signed in.
 
 ---
 
 ## Already done
 
-These steps are complete — they are recorded here so the doc still describes the
-whole path, but you do not need to repeat them.
-
 | | |
 |---|---|
 | Supabase project | **lipidlog**, `akevwzlymqpyrgtlqald`, us-east-1, free tier |
 | Schema applied | `readings` + `profiles`, RLS enabled on both, policy per operation |
-| Vercel project | **lipidlog**, linked to `geoffbrown/lipid-tracker`, production branch `main` |
-| Live URL | <https://lipidlog.vercel.app> |
-| Account | `geoffreywbrown@gmail.com`, created directly in `auth.users`, email pre-confirmed |
+| Account | Created directly in `auth.users`, email pre-confirmed |
+| Hosting (old) | Vercel project **lipidlog**, <https://lipidlog.vercel.app>, retired after the Amplify cutover |
 
-A separate Supabase project was created deliberately. The pre-existing one
-(`uaaneubpzsxtkjluywsy`) belongs to the grip strength tracker and already has
-its own `public.readings` and `public.profiles`. This app's migration uses
-`create table if not exists` on those exact names, so applying it there would
-have silently created nothing and left LipidLog writing cholesterol values into
-a grip-strength table.
-
----
-
-## What is left — three steps, about ten minutes
-
-The deployed app is currently running in **local-store mode**: `/login` says
-there is no backend configured. That is the app correctly reporting that it has
-no keys yet. Fixing that is step 1.
-
-### 1. Add the environment variables in Vercel
-
-**Vercel → lipidlog → Settings → Environment Variables.** Add both, ticked for
-Production, Preview and Development:
-
-| Name | Value |
-|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | `https://akevwzlymqpyrgtlqald.supabase.co` |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → anon / publishable key |
-
-**The key is deliberately not written down in this repo, because this repo is
-public.** The anon key is a publishable value and row-level security is what
-actually protects the data — but a public repo is not the place for it, and
-committing it would also mean rotating it later touches git history.
-
-Then **Deployments → ⋯ → Redeploy**. This is required: `NEXT_PUBLIC_*` values
-are inlined at build time, so the existing build cannot pick them up.
-
-**How to tell it worked:** `/login` shows an email *and password* form instead of
-the "No account needed yet" card.
-
-### 2. Check email sign-in is enabled
-
-**Authentication → Sign In / Providers → Email** must be **enabled** — it is the
-provider that backs password sign-in, not just magic links. Set **Enable email
-signups** *off*: the only account this app needs already exists, and leaving
-signups on lets anyone who finds the URL create one.
-
-Supabase's security advisor will flag **leaked password protection** as disabled
-on this project. That is a **Pro-plan feature** and cannot be enabled on Hobby,
-so treat the warning as permanent and expected rather than an outstanding task.
-What stands in for it: the password is set once, by hand, and is not reused
-anywhere else — so pick a long random one when you change it from Settings.
-
-### 3. Allow the sign-in URLs
-
-**Authentication → URL Configuration:**
-
-- **Site URL**: `https://lipidlog.vercel.app`
-- **Redirect URLs**, add both:
-  - `https://lipidlog.vercel.app/**`
-  - `http://localhost:3000/**` (so local dev still signs in)
-
-Password sign-in does not strictly need this, but `/auth/callback` does, and it
-costs nothing to set now rather than debug later.
-
-Then open <https://lipidlog.vercel.app> on your phone, sign in, add a reading,
-and confirm it appears on a second device — which is the actual proof it is in
-Postgres rather than the browser.
+LipidLog has its own Supabase project on purpose. The grip strength tracker's
+project already has its own `public.readings` and `public.profiles`, and this
+app's migration uses `create table if not exists` on those exact names, so
+applying it there would have silently created nothing and left LipidLog writing
+cholesterol values into a grip-strength table.
 
 ---
 
@@ -205,7 +143,7 @@ in.
 - **Site URL**: `http://localhost:3000` for now.
 - **Redirect URLs**: add `http://localhost:3000/**`
 
-You will come back and add the Vercel URL in Part 3.
+You will come back and add the live URL in Part 3.
 
 ---
 
@@ -243,59 +181,69 @@ the app still run in local-store mode.
 
 ---
 
-## Part 3 — Vercel
+## Part 3 — AWS Amplify
 
-### 3.1 Push the branch
+Build settings live in [`amplify.yml`](amplify.yml): Node 24, then tests,
+typecheck and `next build`. Nothing needs configuring in the console beyond
+the steps below. [`scripts/amplify-setup.sh`](scripts/amplify-setup.sh) does
+3.1–3.3 from a terminal signed in to AWS and `gh`.
 
-The work is on `claude/code-review-o2oe2d`. Either merge it to your default
-branch, or deploy the branch directly — Vercel will build whatever you point it
-at.
+### 3.1 Create the Amplify app
 
-### 3.2 Import the project
+1. **AWS console → Amplify → Create new app → GitHub**, and give the Amplify
+   GitHub App access to this repo.
+2. Pick `geoffbrown/lipid-tracker`, branch `main`. Amplify detects Next.js SSR
+   and reads `amplify.yml`.
+3. **Environment variables** — add both **before the first build**, or it
+   ships without them and runs in local-store mode:
 
-1. <https://vercel.com/new> → import `geoffbrown/lipid-tracker`.
-2. Framework preset: **Next.js** (detected automatically).
-3. Leave build command and output directory alone.
-4. **Do not deploy yet** — add the environment variables first, or the first
-   build ships without them and runs in local-store mode.
+   | Name | Value |
+   |---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | your Project URL |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | your anon key |
 
-### 3.3 Environment variables
+   They are inlined at build time, so changing either needs a redeploy.
+4. Leave pull-request previews off.
 
-In the import screen (or **Settings → Environment Variables**), add both, ticked
-for **Production, Preview and Development**:
+### 3.2 Staging
 
-| Name | Value |
-|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | your Project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | your anon key |
+Connect a `staging` branch as a second Amplify branch. Push or merge to it to
+deploy a test build to `https://lipidlog-staging.<domain>` without touching
+production.
 
-Then **Deploy**. You will get a URL like `lipidlog.vercel.app`.
+### 3.3 Domain
+
+**Hosting → Custom domains**: map `lipidlog` → `main` and `lipidlog-staging` →
+`staging` on the personal site's domain. With the domain in Route 53 in the
+same account, Amplify issues the certificate and writes the records. If the
+personal site's Amplify app already owns the root domain, enter the full
+subdomain as the domain, or choose manual DNS and add the CNAMEs it shows.
+Never attach these through the personal site's Amplify app.
 
 ### 3.4 Point Supabase at the live URL
 
-Back in **Authentication → URL Configuration**:
+**Authentication → URL Configuration**:
 
-- **Site URL**: your Vercel production URL.
-- **Redirect URLs**: add all of these —
-  - `https://your-app.vercel.app/**`
+- **Site URL**: `https://lipidlog.<domain>`. This matters beyond sign-in: the
+  OAuth consent step for Claude (Part 4) is sent to *Site URL +
+  `/oauth/consent`*.
+- **Redirect URLs**:
+  - `https://lipidlog.<domain>/**`
+  - `https://lipidlog-staging.<domain>/**`
   - `http://localhost:3000/**` (keep, so local dev still works)
-  - `https://*-your-team.vercel.app/**` if you want preview deploys to sign in
-
-Password sign-in does not need this, but `/auth/callback` does, and setting it
-now is cheaper than debugging it later.
 
 ### 3.5 Check it
 
-Open the Vercel URL on your phone. No "This device only" pill, sign in with your
-email and password, add a reading, and confirm it appears after a reload — and on
-a second device, which is the actual proof that it is in Postgres and not the
-browser.
+Run the go/no-go checklist in [`AWS-MIGRATION.md`](AWS-MIGRATION.md) Phase 4.
+The short version: no "This device only" pill, sign in, add a reading, and
+confirm it appears on a second device, which proves it is in Postgres rather
+than the browser.
 
 ---
 
 ## Part 4 — Talk to it from Claude (MCP)
 
-The app hosts an MCP server at `https://your-app.vercel.app/api/mcp`. Add it to
+The app hosts an MCP server at `https://lipidlog.<domain>/api/mcp`. Add it to
 Claude as a custom connector and you can log a reading or ask about a trend in
 plain conversation, on the phone included. It uses the OAuth 2.1 server built
 into Supabase Auth, so Claude signs in as you and every query runs under the
@@ -320,7 +268,7 @@ URL (Part 3.4). The authorization path is appended to whatever is there, so a
 ### 4.2 Add the connector in Claude
 
 In Claude, go to **Settings → Connectors → Add custom connector**. Name it
-*LipidLog* and paste `https://your-app.vercel.app/api/mcp` as the URL. Leave
+*LipidLog* and paste `https://lipidlog.<domain>/api/mcp` as the URL. Leave
 the OAuth client ID and secret blank: Claude finds the authorization server
 from the app's `/.well-known/oauth-protected-resource` document and registers
 itself.
@@ -351,7 +299,7 @@ too.
 ### Troubleshooting the connector
 
 **"Could not connect" straight away** — open
-`https://your-app.vercel.app/.well-known/oauth-protected-resource` in a
+`https://lipidlog.<domain>/.well-known/oauth-protected-resource` in a
 browser. It should be JSON naming `https://<ref>.supabase.co/auth/v1` as the
 authorization server. If it redirects to `/login`, the deploy is older than
 `proxy.ts` letting `/.well-known/` through.
@@ -366,23 +314,13 @@ the production URL, or the Authorization Path is not `/oauth/consent`.
 
 ---
 
-## Password managers name this site "vercel"
+## Password managers and the domain
 
-Apple Passwords, and most managers, key an entry on the site's registrable
-domain. On `lipidlog.vercel.app` that is what they show, and it means the saved
-password is filed under Vercel rather than LipidLog — alongside every other
-`*.vercel.app` app you ever sign into.
-
-The app now declares its own name (`applicationName`, `appleWebApp.title`, and a
-web manifest), which fixes the label the OS uses for an installed PWA and the
-iOS home-screen icon. **It does not change what a password manager files the
-entry under**, because that is derived from the domain, not the page.
-
-The only real fix is a custom domain: **Vercel → lipidlog → Settings → Domains**,
-add one you own, then update **Site URL** and **Redirect URLs** in Supabase to
-match. After that the entry is filed under your domain, and credentials stop
-being scoped alongside unrelated `vercel.app` sites — which is the more
-important half.
+Apple Passwords, and most managers, file an entry under the site's registrable
+domain. On `lipidlog.vercel.app` that meant the saved password sat under
+"vercel.app", next to every other Vercel app. The move to `lipidlog.<domain>`
+fixes this: after the cutover, save the password again under the new address
+and delete the old entry.
 
 ---
 
