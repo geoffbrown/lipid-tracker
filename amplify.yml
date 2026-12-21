@@ -1,0 +1,25 @@
+# AWS Amplify Hosting build settings (Next.js SSR, "Web Compute" platform).
+# NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are set as Amplify
+# environment variables and inlined into the bundle by `next build`, so a change
+# to either needs a redeploy. The app has no server-side secret.
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        # Match the Node version Vercel used. Next 16 needs at least 20.9.
+        - nvm install 24 && nvm use 24
+        - npm ci
+    build:
+      commands:
+        - npm test
+        - npm run typecheck
+        - npm run build
+  artifacts:
+    baseDirectory: .next
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*
