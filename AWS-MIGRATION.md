@@ -8,7 +8,7 @@ Status: repo changes done (an `amplify.yml` in each repo, and updated setup docs
 | | |
 |---|---|
 | Host | **AWS Amplify Hosting**, the same service the personal site uses. If Amplify fails the pilot checks, fall back to the Lambda setup at the end. |
-| Domain | Subdomains of the personal site's domain: `lipidlog.<domain>`, `grip.<domain>` |
+| Domain | `lipidlog.geoffbrown.org`, `grip.geoffbrown.org`. The site's Amplify app owns `geoffbrown.org`, so each subdomain is attached to its own app as a separate domain. |
 | Staging | One per app, from a `staging` branch: `lipidlog-staging.<domain>`, `grip-staging.<domain>` |
 | Order | Grip first as the pilot, then LipidLog |
 | Why move | To consolidate on AWS and use your own domain. **It won't save money:** both Vercel projects are on the free Hobby plan, and AWS will cost a little, under $1 a month. |
@@ -189,6 +189,20 @@ Other projects in the Vercel account are out of scope. They're on the free
 plan and can stay.
 
 ---
+
+## After setup: stop using the root login
+
+The setup was done signed in as the AWS **root user** (the account has no IAM
+users). Root can do anything, including closing the account, so it is best kept
+for the rare tasks only root can do.
+
+1. **IAM Identity Center → Enable** (free). Create one user for yourself and
+   give it the `AdministratorAccess` permission set on this account.
+2. Turn on **MFA for root** if it isn't on, then put the root password away.
+3. From then on, sign in through the Identity Center portal
+   (`https://<something>.awsapps.com/start`). The CLI equivalent is
+   `aws configure sso` once, then `aws sso login`. In a cloud session that
+   needs no extra network hosts, and nothing gets pasted.
 
 ## Effort
 
